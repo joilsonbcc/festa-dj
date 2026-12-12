@@ -207,6 +207,13 @@ $('#pads').addEventListener('click', e => { const b = e.target.closest('button')
 
 // --- Importar arquivos
 const guess = n => { const b = n.replace(/\.[^.]+$/, '').replace(/_/g, ' ').replace(/^\d{1,3}[\s.-]+(?=\D)/, '').trim(), m = b.match(/^(.+?)\s+-\s+(.+)$/); return m ? { artist: m[1], title: m[2] } : { artist: '', title: b }; };
+// "01 - PIRATA - Rey Vaqueiro" + artista "Rey Vaqueiro" vira "Pirata"
+const tidy = (title, artist) => {
+  let t = title.replace(/^\d{1,3}\s*[-.]\s+/, '').trim();
+  if (artist && fold(t).endsWith(' - ' + fold(artist))) t = t.slice(0, t.lastIndexOf(' - ')).trim();
+  if (t.length > 4 && t === t.toUpperCase()) t = t.toLowerCase().replace(/(^|[\s(/-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+  return t || title;
+};
 export async function importFiles(files) {
   files = [...files]; if (!files.length) return;
   navigator.storage?.persist?.();
@@ -219,7 +226,7 @@ export async function importFiles(files) {
       const blob = new Blob([await f.arrayBuffer()], { type: f.type || 'audio/mpeg' }), url = URL.createObjectURL(blob);
       let duration; try { duration = await probeDuration(url); } finally { URL.revokeObjectURL(url); }
       const tags = await readTags(blob), g = guess(f.name);
-      const t = { id, title: tags.title || g.title, artist: tags.artist || g.artist, art: tags.art, duration, tags: [], added: Date.now() };
+      const t = { id, title: tidy(tags.title || g.title, tags.artist || g.artist), artist: tags.artist || g.artist, art: tags.art, duration, tags: [], added: Date.now() };
       if (/parab[eé]ns/i.test(t.title)) t.tags.push('parabens');
       if (!(duration > MAX_ANALYZE)) try { Object.assign(t, await analyze(blob)); } catch { /* toca mesmo sem análise */ }
       await db.addTrack(t, blob); P.localTrack(t); ok++; renderLib();
