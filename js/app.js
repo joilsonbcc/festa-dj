@@ -121,10 +121,11 @@ function openTrack(t) {
 }
 function openSettings() {
   sheet.innerHTML = `<h2 tabindex="-1" autofocus>Ajustes</h2><label class="field"><span>Nome do aniversariante</span><input id="setName" type="text" maxlength="24" autocomplete="off" value="${esc(s.name)}"></label>
-  <label class="field"><span>Duração da mixagem <output id="xo">${s.xfade} s</output></span><input id="setX" type="range" min="2" max="16" value="${s.xfade}"></label>
+  ${E.direct ? '<p>O volume é pelos botões do celular.</p>' : `<label class="field"><span>Duração da mixagem <output id="xo">${s.xfade} s</output></span><input id="setX" type="range" min="2" max="16" value="${s.xfade}"></label>
   <label class="field"><span>Volume geral <output id="vo">${Math.round(E.state.volume * 100)}%</output></span><input id="setV" type="range" min="0" max="100" value="${E.state.volume * 100}"></label>
-  <label class="switch field"><span>Mixar uma música na outra</span><input id="auto" type="checkbox" role="switch"${s.auto ? ' checked' : ''}><i></i></label>
-  <div class="acts"><button data-act="addSheet">${I.plus}Adicionar músicas</button><button data-act="goMesa">${I.mesa}Abrir a mesa de DJ</button></div>${closeBtn}`;
+  <label class="switch field"><span>Mixar uma música na outra</span><input id="auto" type="checkbox" role="switch"${s.auto ? ' checked' : ''}><i></i></label>`}
+  ${E.isIOS || E.direct ? `<label class="switch field"><span>Modo DJ (mixa as músicas, mas pode travar)</span><input id="djMode" type="checkbox" role="switch"${E.direct ? '' : ' checked'}><i></i></label>` : ''}
+  <div class="acts"><button data-act="addSheet">${I.plus}Adicionar músicas</button>${E.direct ? '' : `<button data-act="goMesa">${I.mesa}Abrir a mesa de DJ</button>`}</div>${closeBtn}`;
   $$('input[type=range]', sheet).forEach(fill); if (!sheet.open) sheet.showModal();
 }
 function openAdd() {
@@ -315,12 +316,14 @@ P.events.addEventListener('change', () => { render(); cake(); awake(); });
 for (const [q, i] of [['[data-act=settings]', 'cog'], ['#shuffle', 'shuf'], ['.transport [data-act=prev]', 'prev'], ['.transport [data-act=next]', 'skip'], ['[data-act=queue]', 'list'], ['[data-act=effects] .ic', 'star'], ['.bday .ic', 'cake'], ['[data-act=duck] .ic', 'duck'], ['.top [data-act=addSheet]', 'plus'], ['#mini [data-act=next]', 'skip']]) $(q).innerHTML = I[i];
 try { for (const t of await db.allTracks()) P.localTrack(t); } catch { toast('Não consegui abrir a biblioteca. Evite a aba anônima.'); }
 try { folder = await db.getFolder(); } catch { /* sem pasta lembrada */ }
+document.addEventListener('change', e => { if (e.target.id === 'djMode') { localStorage.som = e.target.checked ? 'mesa' : 'direto'; location.reload(); } });
+if (E.direct) $('[data-act=duck]').hidden = true;
 P.restore(); go('festa'); render(); $$('input[type=range]').forEach(fill);
 // Versão nova: entra logo ao abrir, se nada estiver em uso; senão, fica para a próxima vez que abrir.
-const idleNow = () => performance.now() < 30000 && !importingNow && !E.ctx && !$('dialog[open]');
+const idleNow = () => performance.now() < 30000 && !importingNow && !E.used && !$('dialog[open]');
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   const had = !!navigator.serviceWorker.controller; let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded && !E.ctx && !importingNow) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded && !E.used && !importingNow) { reloaded = true; location.reload(); } });
   navigator.serviceWorker.register('sw.js').then(reg => {
     const offer = w => { if (w && had && idleNow()) w.postMessage('trocar'); };
     offer(reg.waiting);

@@ -80,6 +80,13 @@ export async function transition(sec = s.xfade) {
   const a = active(), b = E.other(a); if (!ready(b) || E.state.fade) return;
   stopRadio();
   const id = ++moving, to = b === E.B ? 1 : 0; started(b.track);
+  if (E.direct && a.playing) { // som direto: a próxima entra e a atual sai, sem mixador
+    const tail = a.remaining; E.setX(to);
+    try { await b.play(); } catch { if (id === moving) E.setX(1 - to); b.played = false; say('O celular bloqueou o som. Toque em play.'); return; }
+    if (tail > 1.5) a.eject(); // trocada a pedido
+    else { const tk = a.token; setTimeout(() => { if (tk === a.token && active() !== a) { a.eject(); changed(); } }, tail * 1000 + 300); }
+    changed(); return;
+  }
   if (!a.playing) { E.setX(to); b.setRate(1); await b.play().catch(() => say('Toque em play para começar.')); changed(); return; }
   sec = Math.max(1.2, Math.min(sec, a.remaining || sec));
   const r = sec >= 3 ? E.matchRate(b, a.bpm) : null;
@@ -154,13 +161,16 @@ export async function tick() {
     const a = active(), b = E.other(a);
     if (wantPlay && !a.track && !busy) { await loadNext(a); if (a.track && wantPlay) { wantPlay = false; stopRadio(); E.setX(a === E.B ? 1 : 0); started(a.track); await a.play().catch(() => say('Toque em play para começar.')); changed(); } return; }
     if (E.state.fade) return;
-    if ((s.auto || wantSkip) && a.track && !busy && !b.playing && !b.loading && (!b.track || b.played)) loadNext(b);
+    const auto = s.auto || E.direct, lead = E.direct ? .5 : s.xfade + .3;
+    if ((auto || wantSkip) && a.track && !busy && !b.playing && !b.loading && (!b.track || b.played)) loadNext(b);
     if (wantSkip && ready(b)) { wantSkip = false; transition(Math.min(4, s.xfade)); return; }
     if (s.radio) return;
-    if (s.auto && ready(b) && !b.playing && (a.playing && !a.loop && a.duration && a.remaining <= s.xfade + .3 || a.track && a.el.ended)) transition();
+    if (auto && ready(b) && !b.playing && (a.playing && !a.loop && a.duration && a.remaining <= lead || a.track && a.el.ended)) transition();
   } finally { ticking = false; }
 }
 setInterval(tick, 250);
+// Com a tela bloqueada os relógios da página atrasam; os avisos do player, não.
+for (const d of [E.A, E.B]) for (const e of ['timeupdate', 'ended']) d.el.addEventListener(e, () => d.track && tick());
 
 // --- Rádio
 export function playRadio(st) {
@@ -188,7 +198,7 @@ export async function birthday() {
   if (back.radio) { stopRadio(); }
   E.duck(true, .0001, .25);
   changed();
-  setTimeout(() => { if (s.birthday === me) { E.A.pause(); E.B.pause(); } }, 900);
+  setTimeout(() => { if (s.birthday === me) { E.A.pause(); E.B.pause(); } }, E.direct ? 0 : 900);
   if (own) try {
     solo.src = me.url = await own.source(); solo.volume = E.state.volume; solo.onerror = null; solo.onended = endBirthday;
     if (s.birthday !== me) return;

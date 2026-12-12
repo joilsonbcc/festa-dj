@@ -1,5 +1,9 @@
 // Dois decks -> crossfader -> master -> limitador. Tudo com Web Audio, no aparelho.
-export let ctx;
+export let ctx, used = false;
+// No iPhone o padrão é o som direto: o player do próprio aparelho toca, sem passar pelo mixador
+// nem mudar a velocidade. O mixador (Web Audio) fica para o Modo DJ, que a pessoa liga em Ajustes.
+export const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+export const direct = localStorage.som ? localStorage.som === 'direto' : isIOS;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const SILENCE = (() => {
   const n = 800, b = new Uint8Array(44 + n).fill(128), v = new DataView(b.buffer);
@@ -28,7 +32,7 @@ class Deck {
     this.apply();
   }
   apply() {
-    if (!ctx) return;
+    if (!ctx || direct) return;
     const t = ctx.currentTime, set = (p, v) => p.setTargetAtTime(v, t, .015);
     set(this.trim.gain, this.track?.gain ?? 1); set(this.volume.gain, this.vol);
     for (const k of ['low', 'mid', 'high']) set(this[k].gain, this.eq[k]);
@@ -69,7 +73,7 @@ class Deck {
   async play() { if (!this.track || this.loading) return; await unlock(); this.played = true; await this.el.play(); }
   pause() { this.el.pause(); }
   seek(t) { if (this.track) this.el.currentTime = clamp(t, 0, Math.max(0, this.duration - .2)); }
-  setRate(r) { this.rate = clamp(r, .84, 1.16); this.el.defaultPlaybackRate = this.rate; this.el.playbackRate = this.rate; }
+  setRate(r) { if (direct) r = 1; this.rate = clamp(r, .84, 1.16); this.el.defaultPlaybackRate = this.rate; this.el.playbackRate = this.rate; }
   toggleLoop(beats = 8) {
     if (this.loop) { this.loop = null; return; }
     const per = this.track?.bpm ? 60 / this.track.bpm : .5, b = this.track?.beat || 0;
@@ -84,27 +88,33 @@ export const decks = { A, B };
 export const other = d => d === A ? B : A;
 export const state = { x: 0, fade: null, volume: 1, ducked: false };
 
+// Cada player precisa tocar uma vez dentro de um toque para depois poder começar sozinho.
+const prime = () => { for (const d of [A, B]) if (!d.track) { d.el.src = SILENCE; d.el.play().catch(() => {}); } };
 let unlocking;
 export function unlock() {
+  if (!direct) return unlockMixer();
+  if (!used) { used = true; if (navigator.audioSession) navigator.audioSession.type = 'playback'; prime(); }
+}
+function unlockMixer() {
+  used = true;
   if (!ctx) {
     if (navigator.audioSession) navigator.audioSession.type = 'playback'; // iPhone: toca mesmo no modo silencioso
     ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
     master = ctx.createGain(); duckNode = ctx.createGain(); out = ctx.createDynamicsCompressor();
     out.threshold.value = -4; out.knee.value = 3; out.ratio.value = 16; out.attack.value = .003; out.release.value = .18;
     master.connect(duckNode).connect(out).connect(ctx.destination);
-    A.wire(); B.wire(); setX(state.x); setVolume(state.volume);
-    // Cada player precisa tocar uma vez dentro de um toque para depois poder começar sozinho.
-    for (const d of [A, B]) if (!d.track) { d.el.src = SILENCE; d.el.play().catch(() => {}); }
+    if (!direct) { A.wire(); B.wire(); setX(state.x); prime(); }
+    setVolume(state.volume);
   }
   if (ctx.state !== 'running') unlocking = Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 800))]).catch(() => {});
   return unlocking;
 }
-export const fxOut = () => { unlock(); return out; };
+export const fxOut = () => { unlock(); unlockMixer(); return out; };
 
 const curve = x => [Math.cos(x * Math.PI / 2), Math.sin(x * Math.PI / 2)];
 export function setX(x) {
   state.x = clamp(x, 0, 1); state.fade = null;
-  if (!ctx) return;
+  if (!ctx || direct) return;
   const g = curve(state.x), t = ctx.currentTime;
   [A, B].forEach((d, i) => { d.xf.gain.cancelScheduledValues(t); d.xf.gain.setTargetAtTime(g[i], t, .012); d.bass.gain.cancelScheduledValues(t); d.bass.gain.setTargetAtTime(0, t, .05); });
 }
@@ -135,7 +145,7 @@ export function duck(on, level = .18, time = .12) { state.ducked = on; if (ctx) 
 
 // Velocidade que casa os BPMs (aceita dobro/metade). null = distante demais.
 export function matchRate(d, target, limit = .09) {
-  if (!d.track?.bpm || !target) return null;
+  if (direct || !d.track?.bpm || !target) return null;
   const r = [.5, 1, 2].map(m => target * m / d.track.bpm).sort((a, b) => Math.abs(a - 1) - Math.abs(b - 1))[0];
   return Math.abs(r - 1) <= limit ? r : null;
 }
@@ -155,7 +165,7 @@ export function sync(d, limit = .16) {
   d.setRate(r); align(d, ref); return true;
 }
 export function level(d) {
-  if (!ctx || !d.playing) return 0;
+  if (!ctx || direct || !d.playing) return 0;
   const b = level.b ??= new Uint8Array(512); d.meter.getByteTimeDomainData(b);
   let m = 0; for (const v of b) m = Math.max(m, Math.abs(v - 128)); return m / 128;
 }
