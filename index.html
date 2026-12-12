@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Festa DJ</title>
+<meta name="description" content="Mesa de DJ que roda inteira no celular, com ou sem internet.">
+<meta name="theme-color" content="#0d1f26">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Festa DJ">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/180.png">
+<link rel="icon" href="icons/192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <main>
+    <section id="festa" class="view">
+      <header class="top"><h1 id="partyName"></h1><button class="icon" data-act="settings" aria-label="Ajustes"></button></header>
+      <div class="stage" aria-hidden="true"><div class="disc a"><i></i><b></b></div><div class="disc b"><i></i><b></b></div></div>
+      <div class="now"><h2 id="nowTitle"></h2><p id="nowArtist"></p></div>
+      <div class="seek"><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Posição na música"><div><span id="tNow"></span><span id="mixState" role="status"></span><span id="tLeft"></span></div></div>
+      <div class="transport">
+        <button class="side" data-act="duck" aria-pressed="false"><span class="ic"></span>Baixar som</button>
+        <button class="play" data-act="toggle" aria-label="Tocar"></button>
+        <button class="side" data-act="next"><span class="ic"></span>Próxima</button>
+      </div>
+      <button class="bday" data-act="birthday"><span class="ic"></span><span><strong>Hora do parabéns</strong><small id="bdayHint"></small></span></button>
+      <section class="block"><div class="head"><h3>A seguir</h3><label class="switch">Mixar sozinho<input id="auto" type="checkbox" role="switch"><i></i></label></div>
+        <div class="chips" id="moods" role="group" aria-label="Momento da festa"></div><ol id="queue" class="list"></ol></section>
+      <section class="block"><div class="head"><h3>Efeitos</h3></div><div id="pads" class="pads"></div></section>
+    </section>
+    <section id="mesa" class="view" hidden><h1 class="sr">Mesa</h1><div class="decks"></div>
+      <div class="xfader"><button data-act="cutA" aria-label="Ir para o deck A">A</button><input id="xf" type="range" min="0" max="1000" aria-label="Crossfader"><button data-act="cutB" aria-label="Ir para o deck B">B</button></div></section>
+    <section id="musicas" class="view" hidden>
+      <header class="top"><h1>Músicas</h1></header>
+      <div class="sources"><button class="btn" data-act="folder">Buscar pasta</button><label class="btn add alt"><input id="files" type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.opus" multiple>Escolher arquivos</label></div>
+      <input id="folderInput" type="file" webkitdirectory multiple hidden>
+      <button id="rescan" data-act="rescan" hidden></button>
+      <div id="importing" role="status" hidden></div>
+      <div id="libTools"><input id="libSearch" type="search" placeholder="Buscar nas minhas músicas" aria-label="Buscar nas minhas músicas" autocomplete="off"><div class="chips" id="libMoods" role="group" aria-label="Filtrar por momento"></div></div>
+      <ul id="libList" class="list"></ul></section>
+    <section id="online" class="view" hidden>
+      <header class="top"><h1>Online</h1></header>
+      <div class="seg" role="group" aria-label="Fonte"><button data-src="songs" aria-pressed="true">Músicas</button><button data-src="radio" aria-pressed="false">Rádios ao vivo</button></div>
+      <form id="onForm" role="search"><input id="onSearch" type="search" autocomplete="off" enterkeyhint="search"><button class="btn">Buscar</button></form>
+      <p id="onNote" class="note"></p><ul id="onList" class="list" aria-live="polite"></ul></section>
+  </main>
+  <div id="mini" hidden><button class="t" data-act="goFesta"><strong></strong><span></span></button><button class="icon" data-act="toggle" aria-label="Tocar"></button><button class="icon" data-act="next" aria-label="Próxima"></button></div>
+  <nav aria-label="Telas"></nav>
+</div>
+<dialog id="sheet"></dialog>
+<div id="cake" hidden><canvas></canvas><p>Parabéns<span id="cakeName"></span>!</p><button class="btn" data-act="endBirthday">Voltar para a música</button></div>
+<div id="toast" role="status" popover="manual"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

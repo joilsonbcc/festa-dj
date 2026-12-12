@@ -1,0 +1,1 @@
+{"name":"Festa DJ","short_name":"Festa DJ","description":"Mesa de DJ que roda inteira no celular","lang":"pt-BR","start_url":"./","scope":"./","display":"standalone","background_color":"#0d1f26","theme_color":"#0d1f26","icons":[{"src":"icons/192.png","sizes":"192x192","type":"image/png"},{"src":"icons/512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}
