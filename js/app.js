@@ -15,11 +15,12 @@ const I = {
   duck: svg('<path d="M4 9v6h4l5 4V5L8 9zM17 10l4 4M21 10l-4 4"/>'), cog: svg('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'),
   cake: svg('<path d="M4 20h16M5 20v-7h14v7M5 16c2 2 3-1 5 0s3 1 5 0 2-1 4 0M12 13V8M12 5.5V4"/>'), plus: svg('<path d="M12 5v14M5 12h14"/>'), up: svg('<path d="M12 19V5M6 11l6-6 6 6"/>'), x: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
   party: svg('<path d="M4 20l5-12 7 7zM14 4v2M19 9h2M18 4l-3 4"/>'), mesa: svg('<path d="M6 4v16M12 4v16M18 4v16"/><path d="M4 9h4M10 15h4M16 8h4" stroke-width="4"/>'), note: svg('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>'),
-  net: svg('<path d="M3 9a13 13 0 0 1 18 0M6.5 13a8 8 0 0 1 11 0"/><circle cx="12" cy="17.5" r="1.5"/>'), list: svg('<path d="M4 6h16M4 12h10M4 18h7M18 14v6M15 17h6"/>'), bin: svg('<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'),
+  net: svg('<path d="M3 9a13 13 0 0 1 18 0M6.5 13a8 8 0 0 1 11 0"/><circle cx="12" cy="17.5" r="1.5"/>'), list: svg('<path d="M4 6h16M4 12h10M4 18h7M18 14v6M15 17h6"/>'),
+  prev: svg('<path d="M19 5L9 12l10 7zM5 5v14" fill="currentColor"/>'), skip: svg('<path d="M5 5l10 7-10 7zM19 5v14" fill="currentColor"/>'), shuf: svg('<path d="M3 7h4l10 10h4M3 17h4l3-3M14 10l3-3h4M18 4l3 3-3 3M18 14l3 3-3 3"/>'), dots: svg('<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.5"/>'), star: svg('<path d="M12 2l2 6 7-2-4 6 4 6-7-2-2 6-2-6-7 2 4-6-4-6 7 2z"/>'), folder: svg('<path d="M3 6h6l2 3h10v10H3z"/>'),
+  bin: svg('<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'),
 };
-const MOODS = [['chegada', 'Chegada'], ['pista', 'Pista']], ALL = [['todas', 'Todas'], ...MOODS];
 const { s, lib } = P;
-let view = 'festa', libMood = 'todas', src = 'songs', results = { songs: null, radio: null }, query = { songs: '', radio: '' };
+let view = 'festa', src = 'songs', results = { songs: null, radio: null }, query = { songs: '', radio: '' };
 
 let toastT; function toast(m) { const t = $('#toast'); t.textContent = m; t.hidePopover?.(); t.showPopover?.(); clearTimeout(toastT); toastT = setTimeout(() => t.hidePopover?.(), 2800); }
 P.events.addEventListener('toast', e => toast(e.detail));
@@ -29,32 +30,33 @@ const arts = new Map();
 const artOf = t => { if (!t) return ''; if (t.artUrl) return /^https:/.test(t.artUrl) ? t.artUrl : ''; if (!t.art) return ''; if (!arts.has(t.id)) arts.set(t.id, URL.createObjectURL(t.art)); return arts.get(t.id); };
 const artCss = t => { const u = artOf(t); return u ? `url("${u.replace(/["\\\n]/g, encodeURIComponent)}")` : ''; };
 const artTag = t => { const u = artCss(t); return `<span class="art"${u ? ` style="background-image:${esc(u)}"` : ''}>${u ? '' : I.note}</span>`; };
-const sub = t => [t.artist, t.duration && mmss(t.duration), t.bpm && Math.round(t.bpm) + ' BPM'].filter(Boolean).join(' · ');
+const sub = t => [t.artist, t.duration && mmss(t.duration)].filter(Boolean).join(' · ');
 const row = (t, btns) => `<li data-id="${esc(t.id)}"><button class="row" data-act="open">${artTag(t)}<span><strong>${esc(t.title)}</strong><small>${esc(sub(t))}</small></span></button>${btns}</li>`;
+const songRow = (t, on) => row(t, ib('open', 'dots', 'Opções de ' + t.title)).replace('class="row" data-act="open"', 'class="row" data-act="playRow"').replace('<li', on ? '<li class="on"' : '<li');
+const fold = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const emptyLib = '<li class="empty"><strong>Adicione suas músicas</strong>Elas ficam guardadas no app e tocam sem internet.<button class="btn wide" data-act="folder">Escolher pasta</button><button class="btn wide alt" data-act="pickFiles">Escolher arquivos</button></li>';
 const ib = (act, icon, label) => `<button class="icon" data-act="${act}" aria-label="${esc(label)}">${I[icon]}</button>`;
-const chips = (list, cur) => list.map(([k, n]) => `<button data-k="${k}" aria-pressed="${k === cur}">${n}</button>`).join('');
 
 // --- Desenho das telas
 function render() {
   $('#partyName').textContent = s.name ? `Festa de ${s.name}` : 'Festa DJ';
-  $('#bdayHint').textContent = [...lib.values()].some(t => t.tags?.includes('parabens')) ? 'Para a música e toca a sua versão' : 'Para a música, toca a melodia e solta confete';
-  $('#auto').checked = s.auto; $('#moods').innerHTML = chips(ALL, s.mood);
+  $('#shuffle').setAttribute('aria-pressed', s.shuffle);
   const up = P.upcoming(), q = s.queue;
   $('#queue').innerHTML = (up ? `<li class="on" data-id="up"><button class="row" data-act="open">${artTag(up.track)}<span><strong>${esc(up.track.title)}</strong><small>${up.loading ? 'Carregando…' : up.origin === 'auto' ? 'Escolhida automaticamente' : 'Pronta para entrar'}</small></span></button>${ib('dropUp', 'x', 'Tirar ' + up.track.title)}</li>` : '')
     + q.map((t, i) => row(t, (i ? ib('up', 'up', 'Subir ' + t.title) : '') + ib('drop', 'x', 'Tirar ' + t.title)).replace('<li', `<li data-i="${i}"`)).join('')
-    || `<li class="empty"><strong>Fila vazia</strong>${lib.size ? 'Toque em play: eu escolho entre as suas músicas. Ou monte a ordem na tela Músicas.' : 'Adicione as músicas do celular na tela Músicas ou busque em Online.'}</li>`;
+    || `<li class="empty"><strong>Fila vazia</strong>${'Toque em play e as músicas seguem sozinhas. Para escolher a próxima, toque nos três pontos ao lado dela.'}</li>`;
   renderLib(); renderDecks(); renderNow(); media();
 }
 function renderLib() {
-  const q = $('#libSearch').value.toLowerCase(), has = lib.size > 0;
-  $('#libTools').hidden = !has; $('#libMoods').innerHTML = chips([...ALL, ['parabens', 'Parabéns']], libMood);
-  const l = [...lib.values()].filter(t => (libMood === 'todas' || t.tags?.includes(libMood)) && (t.title + ' ' + t.artist).toLowerCase().includes(q)).sort((a, b) => a.title.localeCompare(b.title, 'pt'));
-  $('#libList').innerHTML = l.map(t => row(t, ib('add', 'plus', 'Pôr na fila: ' + t.title))).join('') || (has ? '<li class="empty"><strong>Nada por aqui</strong>Toque em uma música e escolha o momento da festa em que ela entra.</li>' : '<li class="empty"><strong>Traga suas músicas</strong>Toque em Buscar pasta e escolha onde ficam as músicas baixadas, ou marque os arquivos um a um. Elas ficam guardadas aqui e tocam sem internet.</li>');
+  const q = fold($('#libSearch').value), has = lib.size > 0, cur = P.active().track;
+  $('#libTools').hidden = !has; $('[data-act=playAll]').innerHTML = `${I.play}Tocar tudo (${lib.size})`;
+  const l = [...lib.values()].filter(t => fold(t.title + ' ' + t.artist).includes(q)).sort(P.byTitle);
+  $('#libList').innerHTML = l.map(t => songRow(t, t === cur)).join('') || (has ? '<li class="empty"><strong>Nada encontrado</strong>Tente outro nome.</li>' : emptyLib);
 }
 const artCache = new WeakMap();
 function renderNow() {
   const a = P.active(), t = s.radio ? { title: s.radio.name, artist: s.radioState } : a.track;
-  put($('#nowTitle'), t?.title || 'Pronto para a festa'); put($('#nowArtist'), t ? t.artist || 'Artista desconhecido' : lib.size || s.queue.length ? 'Toque em play para começar' : 'Adicione músicas para começar');
+  put($('#nowTitle'), t?.title || 'Tudo pronto'); put($('#nowArtist'), t ? t.artist || 'Artista desconhecido' : lib.size ? `${lib.size} músicas prontas. É só dar play.` : 'Toque em play para adicionar músicas');
   const on = P.isPlaying() || !!s.birthday;
   for (const b of $$('[data-act=toggle]')) { if (b.dataset.on !== String(on)) { b.dataset.on = on; b.innerHTML = on ? I.pause : I.play; b.setAttribute('aria-label', on ? 'Pausar' : 'Tocar'); } }
   $('#mini').hidden = !t || view === 'festa' || view === 'mesa'; put($('#mini strong'), t?.title || ''); put($('#mini span'), t?.artist || '');
@@ -104,43 +106,54 @@ requestAnimationFrame(frame);
 setInterval(renderNow, 700);
 
 // --- Navegação
-$('nav').innerHTML = [['festa', 'party', 'Festa'], ['mesa', 'mesa', 'Mesa'], ['musicas', 'note', 'Músicas'], ['online', 'net', 'Online']].map(([v, i, n]) => `<button data-view="${v}">${I[i]}${n}</button>`).join('');
+$('nav').innerHTML = [['festa', 'play', 'Tocar'], ['musicas', 'note', 'Músicas'], ['online', 'net', 'Online']].map(([v, i, n]) => `<button data-view="${v}">${I[i]}${n}</button>`).join('');
 function go(v) { view = v; $$('.view').forEach(e => e.hidden = e.id !== v); $$('nav button').forEach(b => b.dataset.view === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); if (v === 'online' && !results[src]) loadOnline(); renderNow(); }
 
 // --- Folha de opções
-const sheet = $('#sheet'); let sheetTrack;
-sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); });
+const sheet = $('#sheet'); let sheetTrack, folder;
+for (const d of $$('.sheet')) d.addEventListener('click', e => { if (e.target === d) d.close(); });
 const closeBtn = '<button class="btn close" data-act="close">Fechar</button>';
 function openTrack(t) {
   sheetTrack = t;
-  sheet.innerHTML = `<h2>${esc(t.title)}</h2><p>${esc(sub(t))}</p><div class="acts"><button data-act="now">${I.play}Tocar agora</button><button data-act="first">${I.up}Tocar a seguir</button><button data-act="last">${I.list}Pôr no fim da fila</button>
-  <div class="two"><button data-act="toA">Deck A</button><button data-act="toB">Deck B</button></div>
-  ${t.online ? '' : `<h3>Momento da festa</h3><div class="tags">${[...MOODS, ['parabens', 'Parabéns']].map(([k, n]) => `<button data-tag="${k}" aria-pressed="${!!t.tags?.includes(k)}">${n}</button>`).join('')}</div><button class="del" data-act="del">${I.bin}Apagar do app</button>`}</div>${closeBtn}`;
+  sheet.innerHTML = `<h2 tabindex="-1" autofocus>${esc(t.title)}</h2><p>${esc(sub(t))}</p><div class="acts"><button data-act="now">${I.play}Tocar agora</button><button data-act="first">${I.up}Tocar a seguir</button><button data-act="last">${I.list}Pôr no fim da fila</button>
+  ${t.online ? '' : `<button data-act="useBday">${I.cake}${t.tags?.includes('parabens') ? 'Não usar mais no Parabéns' : 'Usar como música do Parabéns'}</button><button class="del" data-act="del">${I.bin}Apagar do app</button>`}</div>${closeBtn}`;
   if (!sheet.open) sheet.showModal();
 }
 function openSettings() {
-  sheet.innerHTML = `<h2>Ajustes</h2><label class="field"><span>Nome do aniversariante</span><input id="setName" type="text" maxlength="24" autocomplete="off" value="${esc(s.name)}"></label>
+  sheet.innerHTML = `<h2 tabindex="-1" autofocus>Ajustes</h2><label class="field"><span>Nome do aniversariante</span><input id="setName" type="text" maxlength="24" autocomplete="off" value="${esc(s.name)}"></label>
   <label class="field"><span>Duração da mixagem <output id="xo">${s.xfade} s</output></span><input id="setX" type="range" min="2" max="16" value="${s.xfade}"></label>
-  <label class="field"><span>Volume geral <output id="vo">${Math.round(E.state.volume * 100)}%</output></span><input id="setV" type="range" min="0" max="100" value="${E.state.volume * 100}"></label>${closeBtn}`;
-  $$('input[type=range]', sheet).forEach(fill); sheet.showModal();
+  <label class="field"><span>Volume geral <output id="vo">${Math.round(E.state.volume * 100)}%</output></span><input id="setV" type="range" min="0" max="100" value="${E.state.volume * 100}"></label>
+  <label class="switch field"><span>Mixar uma música na outra</span><input id="auto" type="checkbox" role="switch"${s.auto ? ' checked' : ''}><i></i></label>
+  <div class="acts"><button data-act="addSheet">${I.plus}Adicionar músicas</button><button data-act="goMesa">${I.mesa}Abrir a mesa de DJ</button></div>${closeBtn}`;
+  $$('input[type=range]', sheet).forEach(fill); if (!sheet.open) sheet.showModal();
+}
+function openAdd() {
+  sheet.innerHTML = `<h2 tabindex="-1" autofocus>Adicionar músicas</h2><p>Ficam guardadas no app e tocam sem internet.</p><div class="acts"><button data-act="folder">${I.folder}Escolher uma pasta</button><button data-act="pickFiles">${I.note}Escolher arquivos</button>${folder ? `<button data-act="rescan">${I.shuf}Buscar novas em “${esc(folder.name)}”</button>` : ''}</div>${closeBtn}`;
+  if (!sheet.open) sheet.showModal();
 }
 let pickDeck;
 function openPick(d) {
   pickDeck = d; const l = [...lib.values()].sort((a, b) => a.title.localeCompare(b.title, 'pt'));
-  sheet.innerHTML = `<h2>Música para o deck ${d.name}</h2><ul class="list">${l.map(t => row(t, '').replace('data-act="open"', 'data-act="pickThis"')).join('') || '<li class="empty"><strong>Sem músicas ainda</strong>Adicione arquivos em Músicas ou busque em Online.</li>'}</ul>${closeBtn}`;
+  sheet.innerHTML = `<h2 tabindex="-1" autofocus>Música para o deck ${d.name}</h2><ul class="list">${l.map(t => row(t, '').replace('data-act="open"', 'data-act="pickThis"')).join('') || '<li class="empty"><strong>Sem músicas ainda</strong>Adicione arquivos em Músicas ou busque em Online.</li>'}</ul>${closeBtn}`;
   sheet.showModal();
 }
 const find = id => lib.get(id) || results.songs?.find(t => t.id === id) || s.queue.find(t => t.id === id);
 
 const acts = {
-  settings: openSettings, toggle: P.toggle, next: P.next, birthday: P.birthday, endBirthday: P.endBirthday, goFesta: () => go('festa'), close: () => sheet.close(),
+  settings: openSettings, addSheet: openAdd, next: P.next, prev: P.prev,
+  toggle: () => !lib.size && !s.queue.length && !s.radio && !P.active().track ? openAdd() : P.toggle(),
+  shuffle: () => { P.set('shuffle', !s.shuffle); toast(s.shuffle ? 'Ordem aleatória' : 'Em ordem alfabética'); },
+  queue: () => $('#queueSheet').showModal(), effects: () => $('#fxSheet').showModal(), goMesa: () => { sheet.close(); go('mesa'); },
+  playRow: (b, li) => { document.activeElement?.blur(); P.playNow(find(li.dataset.id)); },
+  playAll: () => { const l = [...lib.values()].filter(t => !t.tags?.includes('parabens')).sort(P.byTitle); if (!l.length) return; P.playNow(l[s.shuffle ? Math.random() * l.length | 0 : 0]); go('festa'); },
+  pickFiles: () => $('#files').click(),
+  useBday: () => { const t = sheetTrack, on = !t.tags?.includes('parabens'); for (const x of lib.values()) if (x.tags?.includes('parabens')) { x.tags = []; db.saveMeta(x); } if (on) { t.tags = ['parabens']; db.saveMeta(t); } sheet.close(); P.set('name', s.name); toast(on ? 'Vai tocar na hora do parabéns' : 'Volta a tocar a melodia do app'); }, birthday: P.birthday, endBirthday: P.endBirthday, goFesta: () => go('festa'), close: b => b.closest('dialog').close(),
   duck: b => { E.unlock(); E.duck(!E.state.ducked); b.setAttribute('aria-pressed', E.state.ducked); },
   open: (b, li) => openTrack(li.dataset.id === 'up' ? P.upcoming()?.track ?? s.queue[0] : li.dataset.i ? s.queue[li.dataset.i] : find(li.dataset.id)),
   add: (b, li) => { const t = find(li.dataset.id); P.enqueue(t); toast(`“${t.title}” entrou na fila`); },
   drop: (b, li) => { s.queue.splice(li.dataset.i, 1); P.set('queue', s.queue); }, up: (b, li) => { const i = +li.dataset.i; s.queue.splice(i - 1, 0, ...s.queue.splice(i, 1)); P.set('queue', s.queue); },
   dropUp: () => { P.upcoming()?.eject(); P.set('queue', s.queue); },
   now: () => { sheet.close(); P.playNow(sheetTrack); }, first: () => { P.enqueue(sheetTrack, true); sheet.close(); toast('É a próxima'); }, last: () => { P.enqueue(sheetTrack); sheet.close(); toast('Entrou na fila'); },
-  toA: () => toDeck(E.A, sheetTrack), toB: () => toDeck(E.B, sheetTrack),
   del: async b => {
     if (!b.dataset.sure) { b.dataset.sure = 1; b.lastChild.textContent = 'Toque de novo para apagar'; return; }
     const t = sheetTrack; sheet.close(); lib.delete(t.id); s.queue = s.queue.filter(x => x !== t); await db.removeTrack(t.id); P.set('queue', s.queue);
@@ -161,9 +174,6 @@ document.addEventListener('click', e => {
   if (b.dataset.act) acts[b.dataset.act](b, li, deck);
   else if (b.dataset.view) go(b.dataset.view);
   else if (b.dataset.src) { src = b.dataset.src; $$('.seg button').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#onSearch').value = query[src]; results[src] ? renderOnline() : loadOnline(); }
-  else if (b.dataset.k && b.closest('#moods')) P.set('mood', b.dataset.k);
-  else if (b.dataset.k && b.closest('#libMoods')) { libMood = b.dataset.k; renderLib(); }
-  else if (b.dataset.tag) { const t = sheetTrack, k = b.dataset.tag, g = new Set(t.tags); g.has(k) ? g.delete(k) : g.add(k); t.tags = [...g]; b.setAttribute('aria-pressed', g.has(k)); db.saveMeta(t); P.set('mood', s.mood); }
 });
 document.addEventListener('input', e => {
   const r = e.target, d = E.decks[r.closest?.('.deck')?.dataset.deck];
@@ -200,6 +210,7 @@ const guess = n => { const b = n.replace(/\.[^.]+$/, '').replace(/_/g, ' ').repl
 export async function importFiles(files) {
   files = [...files]; if (!files.length) return;
   navigator.storage?.persist?.();
+  go('musicas'); importingNow = true; awake();
   const box = $('#importing'); box.hidden = false; let ok = 0, dup = 0; const bad = [];
   for (const [i, f] of files.entries()) {
     box.innerHTML = `Preparando ${i + 1} de ${files.length}: ${esc(f.name)}<progress max="${files.length}" value="${i}" aria-label="Progresso"></progress>`;
@@ -214,13 +225,11 @@ export async function importFiles(files) {
       await db.addTrack(t, blob); P.localTrack(t); ok++; renderLib();
     } catch (e) { bad.push(f.name); if (e?.name === 'QuotaExceededError') { toast('O celular está sem espaço livre.'); break; } }
   }
-  box.hidden = !bad.length; if (bad.length) box.textContent = `Não consegui abrir: ${bad.join(', ')}`;
+  importingNow = false; box.hidden = !bad.length; if (bad.length) box.textContent = `Não consegui abrir: ${bad.join(', ')}`;
   toast(ok ? `${ok} ${ok === 1 ? 'música pronta' : 'músicas prontas'}` : dup ? 'Essas músicas já estavam aqui' : 'Nenhuma música adicionada'); render();
 }
 const AUDIO = /\.(mp3|m4a|aac|wav|flac|ogg|oga|opus)$/i;
 const queueImport = f => importing = importing.then(() => importFiles(f));
-let folder;
-function showFolder() { const b = $('#rescan'); b.hidden = !folder; b.textContent = folder ? `Buscar músicas novas em “${folder.name}”` : ''; }
 async function* walk(dir, depth = 0) {
   for await (const h of dir.values()) {
     if (h.name.startsWith('.')) continue;
@@ -239,19 +248,21 @@ async function scan(dir) {
   return queueImport(fresh);
 }
 acts.folder = async () => {
+  sheet.close();
   if (!window.showDirectoryPicker) return $('#folderInput').click();
   let dir; try { dir = await showDirectoryPicker({ id: 'musicas', mode: 'read' }); }
   catch (e) { if (e.name !== 'AbortError') $('#folderInput').click(); return; }
-  folder = dir; showFolder(); db.saveFolder(dir).catch(() => {});
+  folder = dir; db.saveFolder(dir).catch(() => {});
   return scan(dir);
 };
 acts.rescan = async () => {
+  sheet.close();
   try { if (await folder.requestPermission?.({ mode: 'read' }) === 'denied') return toast('Sem permissão para abrir a pasta'); } catch { /* o navegador pergunta de novo ao ler */ }
   return scan(folder);
 };
 $('#folderInput').addEventListener('change', e => { const f = [...e.target.files].filter(x => AUDIO.test(x.name)); e.target.value = ''; f.length ? queueImport(f) : toast('Não achei músicas nessa pasta'); });
 let importing = Promise.resolve();
-$('#files').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; queueImport(f); });
+$('#files').addEventListener('change', e => { sheet.close(); const f = [...e.target.files]; e.target.value = ''; queueImport(f); });
 
 // --- Online
 let reqN = 0;
@@ -262,10 +273,10 @@ async function loadOnline() {
 }
 function renderOnline(wait, fail) {
   const songs = src === 'songs'; $('#onSearch').placeholder = songs ? 'Artista, música ou estilo' : 'Nome da rádio'; $('#onSearch').setAttribute('aria-label', $('#onSearch').placeholder);
-  $('#onNote').textContent = songs ? (query.songs ? 'Artistas independentes no Audius. Pode mixar.' : 'Em alta no Audius, de artistas independentes. Pode mixar.') : (query.radio ? 'Rádios do mundo todo.' : 'As mais ouvidas do Brasil.') + ' A rádio pausa os decks.';
+  $('#onNote').textContent = songs ? (query.songs ? 'Artistas independentes no Audius.' : 'Em alta no Audius, de artistas independentes.') : (query.radio ? 'Rádios do mundo todo.' : 'As mais ouvidas do Brasil.');
   const l = results[src];
   $('#onList').innerHTML = wait ? `<li class="empty">${wait}</li>` : fail ? `<li class="empty"><strong>${navigator.onLine ? 'A busca não respondeu' : 'Sem internet'}</strong>Suas músicas salvas continuam tocando.<br><br><button class="btn" data-act="retry">Tentar de novo</button></li>`
-    : !l?.length ? '<li class="empty"><strong>Nada encontrado</strong>Tente outro nome.</li>' : songs ? l.map(t => row(t, ib('add', 'plus', 'Pôr na fila: ' + t.title))).join('')
+    : !l?.length ? '<li class="empty"><strong>Nada encontrado</strong>Tente outro nome.</li>' : songs ? l.map(t => songRow(t)).join('')
     : l.map((r, i) => `<li data-i="${i}"><button class="row" data-act="radio"><span class="art">${I.net}</span><span><strong>${esc(r.name)}</strong><small>${esc(r.info || 'Ao vivo')}</small></span></button></li>`).join('');
 }
 $('#onForm').addEventListener('submit', e => { e.preventDefault(); query[src] = $('#onSearch').value.trim(); $('#onSearch').blur(); loadOnline(); });
@@ -281,21 +292,21 @@ function cake() {
 }
 
 // --- Integração com o celular
-let lock;
-async function awake() { try { if (P.isPlaying() && document.visibilityState === 'visible' && (!lock || lock.released)) lock = await navigator.wakeLock?.request('screen'); } catch { /* sem suporte */ } }
+let lock, importingNow = false;
+async function awake() { try { if ((P.isPlaying() || importingNow) && document.visibilityState === 'visible' && (!lock || lock.released)) lock = await navigator.wakeLock?.request('screen'); } catch { /* sem suporte */ } }
 let mediaKey;
 function media() {
   const m = navigator.mediaSession; if (!m) return; const t = s.radio ? { title: s.radio.name, artist: 'Rádio ao vivo' } : P.active().track;
   m.playbackState = P.isPlaying() ? 'playing' : 'paused';
   if (t && mediaKey !== t.title) { mediaKey = t.title; const u = artOf(t); m.metadata = new MediaMetadata({ title: t.title, artist: t.artist || 'Festa DJ', artwork: [{ src: u || 'icons/512.png' }] }); }
 }
-for (const [k, f] of [['play', P.toggle], ['pause', P.toggle], ['nexttrack', P.next]]) try { navigator.mediaSession?.setActionHandler(k, f); } catch { /* sem suporte */ }
+for (const [k, f] of [['play', P.toggle], ['pause', P.toggle], ['nexttrack', P.next], ['previoustrack', P.prev]]) try { navigator.mediaSession?.setActionHandler(k, f); } catch { /* sem suporte */ }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (E.ctx) E.unlock(); awake(); } });
 document.addEventListener('pointerdown', () => { if (E.ctx && E.ctx.state !== 'running') E.unlock(); });
 P.events.addEventListener('change', () => { render(); cake(); awake(); });
 
-$('[data-act=settings]').innerHTML = I.cog; $('.side .ic').innerHTML = I.duck; $('.side[data-act=next] .ic').innerHTML = I.next; $('.bday .ic').innerHTML = I.cake; $('#mini [data-act=next]').innerHTML = I.next;
+for (const [q, i] of [['[data-act=settings]', 'cog'], ['#shuffle', 'shuf'], ['.transport [data-act=prev]', 'prev'], ['.transport [data-act=next]', 'skip'], ['[data-act=queue]', 'list'], ['[data-act=effects] .ic', 'star'], ['.bday .ic', 'cake'], ['[data-act=duck] .ic', 'duck'], ['.top [data-act=addSheet]', 'plus'], ['#mini [data-act=next]', 'skip']]) $(q).innerHTML = I[i];
 try { for (const t of await db.allTracks()) P.localTrack(t); } catch { toast('Não consegui abrir a biblioteca. Evite a aba anônima.'); }
-try { folder = await db.getFolder(); showFolder(); } catch { /* sem pasta lembrada */ }
+try { folder = await db.getFolder(); } catch { /* sem pasta lembrada */ }
 P.restore(); go('festa'); render(); $$('input[type=range]').forEach(fill);
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});

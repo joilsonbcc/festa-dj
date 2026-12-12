@@ -5,12 +5,14 @@ import { getFile } from './db.js';
 import { onlineTrack, onlineMeta } from './online.js';
 
 export const lib = new Map();
-export const s = { queue: [], auto: true, xfade: 8, mood: 'todas', name: '', radio: null, radioState: '', birthday: null };
+export const s = { queue: [], auto: true, xfade: 8, shuffle: true, name: '', radio: null, radioState: '', birthday: null };
 export const events = new EventTarget();
 const changed = () => { save(); events.dispatchEvent(new Event('change')); };
 const say = m => events.dispatchEvent(new CustomEvent('toast', { detail: m }));
 const solo = new Audio(); // rádio e "minha música do parabéns"
-const recent = [];
+const recent = [], played = [];
+export const byTitle = (a, b) => a.title.localeCompare(b.title, 'pt');
+const started = t => { recent.push(t.id); if (played.at(-1) !== t) played.push(t); if (played.length > 60) played.shift(); };
 let busy = false, wantSkip = false, moving = 0, wantPlay = false;
 
 export function localTrack(meta) {
@@ -21,18 +23,18 @@ export function localTrack(meta) {
   lib.set(meta.id, meta); return meta;
 }
 function save() {
-  try { localStorage.festa = JSON.stringify({ auto: s.auto, xfade: s.xfade, mood: s.mood, name: s.name, queue: s.queue.map(t => t.online ? onlineMeta(t) : { id: t.id }) }); } catch { /* sem espaço: segue sem lembrar */ }
+  try { localStorage.festa = JSON.stringify({ auto: s.auto, xfade: s.xfade, shuffle: s.shuffle, name: s.name, queue: s.queue.map(t => t.online ? onlineMeta(t) : { id: t.id }) }); } catch { /* sem espaço: segue sem lembrar */ }
 }
 export function restore() {
   try {
     const o = JSON.parse(localStorage.festa || '{}');
-    for (const k of ['auto', 'xfade', 'mood', 'name']) if (o[k] !== undefined) s[k] = o[k];
+    for (const k of ['auto', 'xfade', 'shuffle', 'name']) if (o[k] !== undefined) s[k] = o[k];
     s.queue = (o.queue || []).map(m => m.id.startsWith('au:') ? onlineTrack(m) : lib.get(m.id)).filter(Boolean);
   } catch { /* preferências estragadas: começa do zero */ }
 }
 export const set = (k, v) => {
   s[k] = v;
-  if (k === 'mood') dropPoolPick();
+  if (k === 'shuffle') dropPoolPick();
   changed();
 };
 
@@ -46,8 +48,11 @@ const ready = d => d.track && !d.loading && !d.played;
 export const isPlaying = () => E.A.playing || E.B.playing || !!(s.radio && !solo.paused);
 
 function pick() {
-  const all = [...lib.values()].filter(t => !t.tags?.includes('parabens') && (s.mood === 'todas' || t.tags?.includes(s.mood)));
+  const all = [...lib.values()].filter(t => !t.tags?.includes('parabens'));
   if (!all.length) return null;
+  if (!s.shuffle) { // em ordem: a seguinte da lista, voltando ao começo no fim
+    all.sort(byTitle); const c0 = active().track; return all[(all.indexOf(c0) + 1) % all.length];
+  }
   const skip = new Set(recent.slice(-Math.min(30, Math.floor(all.length * .7)))), cur = active().track;
   let c = all.filter(t => !skip.has(t.id) && t !== cur); if (!c.length) c = all;
   // Sorteia quatro e fica com a de ritmo mais próximo, para a pista não quebrar.
@@ -68,13 +73,13 @@ async function loadNext(d) {
 }
 export async function loadDeck(d, t) {
   E.unlock();
-  try { if (await d.load(t)) changed(); } catch { say(`Não consegui abrir “${t.title}”.`); changed(); }
+  try { const ok = await d.load(t); if (ok) changed(); return ok; } catch { say(`Não consegui abrir “${t.title}”.`); changed(); }
 }
 
 export async function transition(sec = s.xfade) {
   const a = active(), b = E.other(a); if (!ready(b) || E.state.fade) return;
   stopRadio();
-  const id = ++moving, to = b === E.B ? 1 : 0; recent.push(b.track.id);
+  const id = ++moving, to = b === E.B ? 1 : 0; started(b.track);
   if (!a.playing) { E.setX(to); b.setRate(1); await b.play().catch(() => say('Toque em play para começar.')); changed(); return; }
   sec = Math.max(1.2, Math.min(sec, a.remaining || sec));
   const r = sec >= 3 ? E.matchRate(b, a.bpm) : null;
@@ -102,9 +107,9 @@ export async function toggle() {
     E.A.pause(); E.B.pause(); wantPlay = false; changed(); return;
   }
   const a = active();
-  if (a.track && !a.loading && !a.el.ended) { recent.push(a.track.id); await a.play().catch(() => say('Toque em play de novo.')); changed(); return; }
+  if (a.track && !a.loading && !a.el.ended) { started(a.track); await a.play().catch(() => say('Toque em play de novo.')); changed(); return; }
   if (ready(E.other(a))) return transition();
-  if (!s.queue.length && !pick()) { say('Adicione músicas do celular ou busque em Online.'); return; }
+  if (!s.queue.length && !pick()) { say('Adicione músicas primeiro.'); return; }
   wantPlay = true; tick();
 }
 export function next() {
@@ -122,11 +127,22 @@ export function enqueue(t, first) {
   } else { s.queue.push(t); dropPoolPick(); }
   changed();
 }
+// Tocar agora: troca rápida e suave para a música escolhida.
+let wanted = 0;
 export async function playNow(t) {
-  E.unlock();
-  if (E.state.fade) return enqueue(t, true);
-  if (!active().track) { const d = active(); await loadDeck(d, t); if (d.track !== t) return; stopRadio(); E.setX(d === E.B ? 1 : 0); recent.push(t.id); await d.play().catch(() => say('Toque em play.')); changed(); return; }
-  enqueue(t, true); next();
+  E.unlock(); const n = ++wanted; wantSkip = wantPlay = false;
+  if (E.state.fade) { const to = E.state.fade.to; moving++; E.setX(to); (to ? E.A : E.B).eject(); }
+  const a = active(), d = a.track && !a.el.ended ? E.other(a) : a;
+  if (d !== a && d.track && d.origin === 'queue' && !d.played) s.queue.unshift(d.track);
+  if (t.online) say('Carregando…');
+  const ok = await loadDeck(d, t); if (!ok || n !== wanted) return;
+  if (d === a) { stopRadio(); E.setX(d === E.B ? 1 : 0); started(t); await d.play().catch(() => say('Toque em play.')); changed(); }
+  else transition(1.2);
+}
+export function prev() {
+  const a = active(); if (!a.track) return;
+  if (a.time - (a.track.start || 0) > 4 || played.length < 2) return a.seek(a.track.start || 0);
+  played.pop(); return playNow(played.pop());
 }
 export const upcoming = () => { const d = idle(); return d.track && !d.played && !d.playing && !E.state.fade && active().track ? d : null; };
 
@@ -136,7 +152,7 @@ export async function tick() {
   try {
     E.ctx && E.currentX();
     const a = active(), b = E.other(a);
-    if (wantPlay && !a.track && !busy) { await loadNext(a); if (a.track && wantPlay) { wantPlay = false; stopRadio(); E.setX(a === E.B ? 1 : 0); recent.push(a.track.id); await a.play().catch(() => say('Toque em play para começar.')); changed(); } return; }
+    if (wantPlay && !a.track && !busy) { await loadNext(a); if (a.track && wantPlay) { wantPlay = false; stopRadio(); E.setX(a === E.B ? 1 : 0); started(a.track); await a.play().catch(() => say('Toque em play para começar.')); changed(); } return; }
     if (E.state.fade) return;
     if ((s.auto || wantSkip) && a.track && !busy && !b.playing && !b.loading && (!b.track || b.played)) loadNext(b);
     if (wantSkip && ready(b)) { wantSkip = false; transition(Math.min(4, s.xfade)); return; }
