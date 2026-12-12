@@ -309,4 +309,6 @@ for (const [q, i] of [['[data-act=settings]', 'cog'], ['#shuffle', 'shuf'], ['.t
 try { for (const t of await db.allTracks()) P.localTrack(t); } catch { toast('Não consegui abrir a biblioteca. Evite a aba anônima.'); }
 try { folder = await db.getFolder(); } catch { /* sem pasta lembrada */ }
 P.restore(); go('festa'); render(); $$('input[type=range]').forEach(fill);
+// Versão nova chegou logo ao abrir: recarrega, a não ser que já esteja em uso.
+if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { if (performance.now() < 20000 && !importingNow && !E.ctx && !$('dialog[open]')) location.reload(); }, { once: true });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
